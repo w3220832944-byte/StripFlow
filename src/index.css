@@ -1,0 +1,182 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sf-bg: #0c0c0d;
+  --sf-sidebar: #101012;
+  --sf-card: #141417;
+  --sf-card-hover: #18181c;
+  --sf-toolbar: rgba(18, 18, 20, 0.94);
+  --sf-modal: #141416;
+  --sf-input: rgba(24, 24, 27, 0.8);
+  --sf-border: rgba(39, 39, 42, 0.9);
+  --sf-text: #f4f4f5;
+  --sf-text-sub: #a1a1aa;
+  --sf-text-muted: #71717a;
+  --sf-hover: rgba(39, 39, 42, 0.7);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --sf-bg: #f4f6f8;
+  --sf-sidebar: #ffffff;
+  --sf-card: #ffffff;
+  --sf-card-hover: #f8fafc;
+  --sf-toolbar: rgba(255, 255, 255, 0.92);
+  --sf-modal: #ffffff;
+  --sf-input: #f1f5f9;
+  --sf-border: #e2e8f0;
+  --sf-text: #0f172a;
+  --sf-text-sub: #475569;
+  --sf-text-muted: #64748b;
+  --sf-hover: rgba(226, 232, 240, 0.75);
+}
+
+[data-theme="snow"] {
+  color-scheme: light;
+  --sf-bg: transparent;
+  --sf-sidebar: rgba(248, 252, 255, 0.78);
+  --sf-card: rgba(255, 255, 255, 0.82);
+  --sf-card-hover: rgba(255, 255, 255, 0.95);
+  --sf-toolbar: rgba(240, 249, 255, 0.86);
+  --sf-modal: rgba(248, 252, 255, 0.95);
+  --sf-input: rgba(255, 255, 255, 0.85);
+  --sf-border: rgba(147, 197, 253, 0.55);
+  --sf-text: #0f172a;
+  --sf-text-sub: #334155;
+  --sf-text-muted: #64748b;
+  --sf-hover: rgba(191, 219, 254, 0.45);
+}
+
+[data-theme="sepia"] {
+  color-scheme: light;
+  --sf-bg: #f3ecdc;
+  --sf-sidebar: #ece2cc;
+  --sf-card: #faf5e8;
+  --sf-card-hover: #fffbf0;
+  --sf-toolbar: rgba(243, 236, 220, 0.94);
+  --sf-modal: #faf5e8;
+  --sf-input: #ede4cf;
+  --sf-border: #d8ccb2;
+  --sf-text: #3b2f1e;
+  --sf-text-sub: #6b5840;
+  --sf-text-muted: #8c785c;
+  --sf-hover: rgba(216, 204, 178, 0.55);
+}
+
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --sf-bg: #080e1c;
+  --sf-sidebar: #0c1529;
+  --sf-card: #101b33;
+  --sf-card-hover: #152342;
+  --sf-toolbar: rgba(10, 18, 36, 0.92);
+  --sf-modal: #0f1a30;
+  --sf-input: rgba(18, 31, 58, 0.85);
+  --sf-border: rgba(51, 78, 128, 0.45);
+  --sf-text: #e2e8f0;
+  --sf-text-sub: #94a3b8;
+  --sf-text-muted: #64748b;
+  --sf-hover: rgba(30, 58, 108, 0.5);
+}
+
+[data-theme="custom"] {
+  color-scheme: dark;
+  --sf-bg: transparent;
+  --sf-sidebar: rgba(14, 14, 18, 0.72);
+  --sf-card: rgba(20, 20, 26, 0.76);
+  --sf-card-hover: rgba(28, 28, 36, 0.88);
+  --sf-toolbar: rgba(16, 16, 22, 0.82);
+  --sf-modal: rgba(20, 20, 24, 0.94);
+  --sf-input: rgba(24, 24, 30, 0.78);
+  --sf-border: rgba(255, 255, 255, 0.14);
+  --sf-text: #f4f4f5;
+  --sf-text-sub: #d4d4d8;
+  --sf-text-muted: #a1a1aa;
+  --sf-hover: rgba(255, 255, 255, 0.12);
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--sf-bg);
+  color: var(--sf-text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+
+/* Seamless vertical comic strip core */
+.strip-stage {
+  margin: 0;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+.strip-chapter {
+  margin: 0 auto;
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+.strip-chapter img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  vertical-align: top;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--sf-border);
+  border-radius: 9999px;
+}
+
+/* Novel EPUB / TXT typography */
+.novel-prose p {
+  margin: 0 0 0.9em 0;
+  text-indent: 2em;
+  word-break: break-word;
+}
+
+.novel-prose h1,
+.novel-prose h2,
+.novel-prose h3 {
+  font-weight: 700;
+  margin: 1.4em 0 0.8em 0;
+  text-indent: 0;
+  line-height: 1.4;
+}
+
+.novel-prose img,
+.novel-prose svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.2em auto;
+  border-radius: 6px;
+}
+
+.novel-prose blockquote {
+  margin: 1em 0;
+  padding: 0.5em 1em;
+  border-left: 3px solid #6366f1;
+  opacity: 0.88;
+}
