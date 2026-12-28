@@ -13,7 +13,7 @@
     "build:web": "vite build",
     "build": "npm run build:web && npm run build:electron",
     "typecheck": "tsc --noEmit",
-    "dist:win": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:dir": "npm run build && electron-builder --win --dir"
   },
   "dependencies": {
@@ -79,6 +79,7 @@
     ],
     "win": {
       "icon": "build/icon.png",
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
