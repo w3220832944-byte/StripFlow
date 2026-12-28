@@ -27,7 +27,7 @@ export interface ComicChapter {
   pageCount: number;
   /** Estimated natural width in pixels (fallback 720) */
   width: number;
-  pages: ComicPage[];
+  pages?: ComicPage[];
 }
 
 export interface BookSummary {
@@ -103,6 +103,9 @@ export interface AppSettings {
   novelPaperTheme?: NovelPaperTheme;
   novelBrightness?: number;
   novelEyeCare?: boolean;
+  scanHideInShelf?: boolean;
+  scanHideBlacklisted?: boolean;
+  scanBlacklist?: string[];
 }
 
 export interface AppDataSnapshot {
@@ -162,6 +165,7 @@ export interface StripFlowAPI {
   mergeBooks: (bookIds: string[], title: string) => Promise<AppDataSnapshot>;
   previewBookPages: (bookId: string, limit?: number) => Promise<string[]>;
   openBook: (bookId: string) => Promise<OpenBookResult>;
+  getComicChapter?: (bookId: string, chapterIndex: number) => Promise<ComicChapter>;
   getNovelChapter?: (bookId: string, chapterIndex: number) => Promise<NovelChapter>;
   saveProgress: (progress: ReadingProgress) => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<AppSettings>;

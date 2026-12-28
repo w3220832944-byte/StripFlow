@@ -304,6 +304,17 @@ export async function runAutoScan(
     }
   };
 
+  const isPathInShelf = (targetPath: string): boolean => {
+    const norm = path.resolve(targetPath).toLowerCase();
+    if (existingPaths.has(norm)) return true;
+    for (const ep of existingPaths) {
+      if (ep && (norm.startsWith(`${ep}${path.sep}`) || norm.startsWith(`${ep}/`))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   async function walk(dirPath: string, depth: number): Promise<void> {
     if (isCancelled() || depth > maxDepth) return;
     scannedDirs++;
@@ -359,7 +370,9 @@ export async function runAutoScan(
         validImageDirs >= 2 &&
         (chapterLikeDirs >= 2 || validImageDirs / checkSample.length >= 0.7)
       ) {
-        const norm = path.resolve(dirPath).toLowerCase();
+        const subInShelfCount = subDirs.filter((sd) => isPathInShelf(sd)).length;
+        const allSubsInShelf =
+          subDirs.length > 0 && subInShelfCount >= Math.ceil(subDirs.length * 0.9);
         results.push({
           path: path.resolve(dirPath),
           title: path.basename(dirPath),
@@ -367,7 +380,7 @@ export async function runAutoScan(
           sourceType: 'folder',
           reason: `多话漫画目录 · 约 ${subDirs.length} 话`,
           confidence: 'high',
-          alreadyInShelf: existingPaths.has(norm),
+          alreadyInShelf: isPathInShelf(dirPath) || allSubsInShelf,
         });
         return;
       }
@@ -381,7 +394,6 @@ export async function runAutoScan(
         otherFiles
       );
       if (verdict.isComic) {
-        const norm = path.resolve(dirPath).toLowerCase();
         results.push({
           path: path.resolve(dirPath),
           title: path.basename(dirPath),
@@ -389,7 +401,7 @@ export async function runAutoScan(
           sourceType: 'folder',
           reason: verdict.reason,
           confidence: verdict.confidence,
-          alreadyInShelf: existingPaths.has(norm),
+          alreadyInShelf: isPathInShelf(dirPath),
         });
       }
     }
@@ -399,7 +411,6 @@ export async function runAutoScan(
       if (isCancelled()) return;
       const full = path.join(dirPath, name);
       const ext = getExtension(name);
-      const norm = path.resolve(full).toLowerCase();
 
       if (options.includeNovels && (ext === '.epub' || ext === '.txt')) {
         const stat = await fs.stat(full).catch(() => null);
@@ -418,7 +429,7 @@ export async function runAutoScan(
           reason: ext === '.epub' ? `EPUB 电子书 · ${sizeMb} MB` : `TXT 小说 · ${sizeMb} MB`,
           confidence: 'high',
           sizeBytes: stat.size,
-          alreadyInShelf: existingPaths.has(norm),
+          alreadyInShelf: isPathInShelf(full),
         });
         continue;
       }
@@ -435,7 +446,7 @@ export async function runAutoScan(
             sourceType: arcType,
             reason: `${ext.slice(1).toUpperCase()} 专用漫画包`,
             confidence: 'high',
-            alreadyInShelf: existingPaths.has(norm),
+            alreadyInShelf: isPathInShelf(full),
           });
         } else {
           const stat = await fs.stat(full).catch(() => null);
@@ -452,7 +463,7 @@ export async function runAutoScan(
               reason: `ZIP 漫画包 · ${check.imageCount} 页`,
               confidence: check.imageCount >= 15 ? 'high' : 'medium',
               sizeBytes: stat.size,
-              alreadyInShelf: existingPaths.has(norm),
+              alreadyInShelf: isPathInShelf(full),
             });
           } else {
             const imgs = await listArchiveImages(full, arcType).catch(() => []);
@@ -465,7 +476,7 @@ export async function runAutoScan(
                 reason: `${arcType.toUpperCase()} 漫画包 · ${imgs.length} 页`,
                 confidence: imgs.length >= 15 ? 'high' : 'medium',
                 sizeBytes: stat.size,
-                alreadyInShelf: existingPaths.has(norm),
+                alreadyInShelf: isPathInShelf(full),
               });
             }
           }

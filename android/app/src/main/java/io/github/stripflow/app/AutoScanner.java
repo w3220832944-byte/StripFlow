@@ -115,8 +115,10 @@ public final class AutoScanner {
                 if (isQuickComicChapterDir(subDirs.get(i))) comicSubCount++;
             }
             if (comicSubCount >= 2) {
+                boolean allSubsInShelf = areSubDirsInShelf(subDirs, existingPaths);
                 addResult(results, seen, existingPaths, dir.getAbsolutePath(), dir.getName(),
-                    "comic", "folder", "多话漫画目录 · 约 " + subDirs.size() + " 话", "high", 0);
+                    "comic", "folder", "多话漫画目录 · 约 " + subDirs.size() + " 话", "high", 0,
+                    allSubsInShelf);
                 return;
             }
         }
@@ -232,9 +234,47 @@ public final class AutoScanner {
         }
     }
 
+    private static String normalizePath(String p) {
+        if (p == null) return "";
+        String t = p.trim();
+        while (t.length() > 1 && t.endsWith("/")) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t;
+    }
+
+    private static boolean isPathInShelf(String path, Set<String> existingPaths) {
+        String norm = normalizePath(path);
+        if (norm.isEmpty() || existingPaths == null || existingPaths.isEmpty()) return false;
+        if (existingPaths.contains(norm)) return true;
+        for (String ep : existingPaths) {
+            if (ep != null && !ep.isEmpty() && norm.startsWith(ep + "/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean areSubDirsInShelf(List<File> subDirs, Set<String> existingPaths) {
+        if (subDirs.isEmpty() || existingPaths == null || existingPaths.isEmpty()) return false;
+        int matched = 0;
+        for (File sub : subDirs) {
+            if (isPathInShelf(sub.getAbsolutePath(), existingPaths)) {
+                matched++;
+            }
+        }
+        return matched > 0 && matched >= Math.ceil(subDirs.size() * 0.9);
+    }
+
     private void addResult(JSONArray results, Set<String> seen, Set<String> existingPaths,
                            String path, String title, String kind, String sourceType,
                            String reason, String confidence, long sizeBytes) {
+        addResult(results, seen, existingPaths, path, title, kind, sourceType, reason, confidence, sizeBytes, false);
+    }
+
+    private void addResult(JSONArray results, Set<String> seen, Set<String> existingPaths,
+                           String path, String title, String kind, String sourceType,
+                           String reason, String confidence, long sizeBytes, boolean forceInShelf) {
         if (!seen.add(path)) return;
         try {
             JSONObject item = new JSONObject();
@@ -245,7 +285,7 @@ public final class AutoScanner {
             item.put("reason", reason);
             item.put("confidence", confidence);
             if (sizeBytes > 0) item.put("sizeBytes", sizeBytes);
-            item.put("alreadyInShelf", existingPaths.contains(path));
+            item.put("alreadyInShelf", forceInShelf || isPathInShelf(path, existingPaths));
             results.put(item);
         } catch (Exception ignored) {}
     }

@@ -209,7 +209,7 @@ function registerIpcHandlers(): void {
     if (!detail || detail.kind !== 'comic') return [];
     const urls: string[] = [];
     for (const ch of detail.chapters) {
-      for (const p of ch.pages) {
+      for (const p of ch.pages ?? []) {
         urls.push(p.url);
         if (urls.length >= limit) return urls;
       }
@@ -312,9 +312,15 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('scan:start', async (_e, options) => {
     scanCancelled = false;
-    const existing = new Set(
-      storeService.getSnapshot().books.map((b) => path.resolve(b.sourcePath).toLowerCase())
-    );
+    const existing = new Set<string>();
+    for (const b of storeService.getSnapshot().books) {
+      if (b.sourcePath) existing.add(path.resolve(b.sourcePath).toLowerCase());
+      if (b.mergedPaths) {
+        for (const mp of b.mergedPaths) {
+          if (mp) existing.add(path.resolve(mp).toLowerCase());
+        }
+      }
+    }
     return runAutoScan(
       options,
       existing,

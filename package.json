@@ -1,6 +1,6 @@
 {
   "name": "stripflow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A seamless vertical strip comic & webtoon reader for local folders and archives (ZIP/CBZ/RAR/CBR/7Z).",
   "author": "StripFlow Contributors",
   "license": "MIT",

@@ -74,6 +74,7 @@ public class StripFlowPlugin extends Plugin {
     public void removeBook(PluginCall call) {
         String bookId = call.getString("bookId", "");
         store.removeBook(bookId);
+        ComicCache.evictBook(bookId);
         call.resolve(toJSObject(store.getSnapshot()));
     }
 
@@ -156,32 +157,25 @@ public class StripFlowPlugin extends Plugin {
                 }
                 JSONArray mergedPaths = summary.optJSONArray("mergedPaths");
                 if (mergedPaths != null && mergedPaths.length() > 0) {
-                    JSONArray allChapters = new JSONArray();
-                    String coverUrl = summary.isNull("coverUrl") ? null : summary.optString("coverUrl", null);
-                    for (int i = 0; i < mergedPaths.length(); i++) {
-                        File part = new File(mergedPaths.optString(i, ""));
-                        if (!part.exists()) continue;
-                        try {
-                            JSONObject partDetail = ComicParser.parseTarget(part, true);
-                            String partTitle = partDetail.optString("title", part.getName());
-                            JSONArray chs = partDetail.optJSONArray("chapters");
-                            if (chs != null) {
-                                for (int j = 0; j < chs.length(); j++) {
-                                    JSONObject ch = chs.getJSONObject(j);
-                                    ch.put("id", "m-" + i + "-" + j + "-" + ch.optString("id", ""));
-                                    if (chs.length() == 1) {
-                                        ch.put("name", partTitle);
-                                    } else {
-                                        ch.put("name", partTitle + " · " + ch.optString("name", ""));
-                                    }
-                                    allChapters.put(ch);
-                                }
-                            }
-                        } catch (Exception ignored) {}
-                    }
-                    if (allChapters.length() == 0) {
+                    int savedCh = store.getSavedChapterIndex(bookId);
+                    ComicCache.MergedPlan plan = getOrBuildMergedPlan(bookId, summary, mergedPaths);
+                    int total = plan.slots.size();
+                    if (total == 0) {
                         call.reject("合并的漫画源文件均已失效");
                         return;
+                    }
+                    int center = Math.max(0, Math.min(total - 1, savedCh));
+                    JSONArray allChapters = new JSONArray();
+                    String coverUrl = summary.isNull("coverUrl") ? null : summary.optString("coverUrl", null);
+                    for (int i = 0; i < total; i++) {
+                        ComicCache.ChapterSlot slot = plan.slots.get(i);
+                        if (i >= center - 1 && i <= center + 1) {
+                            JSONObject ch = loadMergedSlot(bookId, i, slot);
+                            allChapters.put(ch);
+                        } else {
+                            JSONObject cached = ComicCache.getChapter(bookId, i);
+                            allChapters.put(cached != null ? cached : ComicParser.buildSkeletonChapter(slot.id, slot.name));
+                        }
                     }
                     JSONObject mergedDetail = new JSONObject();
                     mergedDetail.put("id", bookId);
@@ -211,6 +205,147 @@ public class StripFlowPlugin extends Plugin {
                 call.resolve(toJSObject(detail));
             } catch (Exception e) {
                 call.reject("无法打开: " + e.getMessage());
+            }
+        });
+    }
+
+    private ComicCache.MergedPlan getOrBuildMergedPlan(String bookId, JSONObject summary, JSONArray mergedPaths) {
+        String sig = mergedPaths.toString() + ":" + summary.optInt("chapterCount", 0);
+        ComicCache.MergedPlan cached = ComicCache.getMergedPlan(bookId, sig);
+        if (cached != null) return cached;
+
+        List<ComicCache.ChapterSlot> slots = new ArrayList<>();
+        int expectedChapters = summary.optInt("chapterCount", 0);
+        boolean oneToOneFastPath = expectedChapters == mergedPaths.length();
+
+        if (oneToOneFastPath) {
+            // O(1) disk I/O: every merged path corresponds to exactly 1 chapter
+            for (int i = 0; i < mergedPaths.length(); i++) {
+                String p = mergedPaths.optString(i, "");
+                if (p.isEmpty()) continue;
+                File part = new File(p);
+                String rawName = part.getName();
+                String partTitle = NaturalSort.isZipArchive(rawName) ? NaturalSort.stripExt(rawName) : rawName;
+                String slotId = "m-" + i + "-0-" + NaturalSort.sha1Id(p);
+                slots.add(new ComicCache.ChapterSlot(slotId, partTitle, part, 0, false));
+            }
+        } else {
+            // Some merged parts have multiple sub-chapters: inspect lightweight metadata only
+            for (int i = 0; i < mergedPaths.length(); i++) {
+                String p = mergedPaths.optString(i, "");
+                if (p.isEmpty()) continue;
+                File part = new File(p);
+                if (!part.exists()) continue;
+                String rawName = part.getName();
+                String partTitle = NaturalSort.isZipArchive(rawName) ? NaturalSort.stripExt(rawName) : rawName;
+                try {
+                    if (part.isDirectory()) {
+                        ComicCache.FolderPlan fp = ComicParser.buildFolderPlan(part);
+                        if (fp.slots.size() <= 1) {
+                            slots.add(new ComicCache.ChapterSlot("m-" + i + "-0-" + NaturalSort.sha1Id(p), partTitle, part, 0, false));
+                        } else {
+                            for (int j = 0; j < fp.slots.size(); j++) {
+                                ComicCache.FolderSlot fs = fp.slots.get(j);
+                                slots.add(new ComicCache.ChapterSlot(
+                                    "m-" + i + "-" + j + "-" + fs.id,
+                                    partTitle + " · " + fs.name,
+                                    part,
+                                    j,
+                                    true
+                                ));
+                            }
+                        }
+                    } else if (NaturalSort.isZipArchive(rawName)) {
+                        JSONObject meta = ComicParser.parseZip(part, false);
+                        int chCount = Math.max(1, meta.optInt("chapterCount", 1));
+                        if (chCount <= 1) {
+                            slots.add(new ComicCache.ChapterSlot("m-" + i + "-0-" + NaturalSort.sha1Id(p), partTitle, part, 0, false));
+                        } else {
+                            for (int j = 0; j < chCount; j++) {
+                                slots.add(new ComicCache.ChapterSlot(
+                                    "m-" + i + "-" + j + "-" + NaturalSort.sha1Id(p + ":" + j),
+                                    partTitle + " · 第 " + (j + 1) + " 话",
+                                    part,
+                                    j,
+                                    true
+                                ));
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        ComicCache.MergedPlan plan = new ComicCache.MergedPlan(sig, slots);
+        ComicCache.putMergedPlan(bookId, plan);
+        return plan;
+    }
+
+    private JSONObject loadMergedSlot(String bookId, int chapterIndex, ComicCache.ChapterSlot slot) throws Exception {
+        JSONObject cached = ComicCache.getChapter(bookId, chapterIndex);
+        if (cached != null) return cached;
+        JSONObject ch = ComicParser.loadSinglePartChapter(
+            slot.sourceFile,
+            slot.id,
+            slot.name,
+            slot.subChapterIndex,
+            slot.multiChapterPart
+        );
+        ComicCache.putChapter(bookId, chapterIndex, ch);
+        return ch;
+    }
+
+    @PluginMethod
+    public void getComicChapter(PluginCall call) {
+        String bookId = call.getString("bookId", "");
+        int chapterIndex = call.getInt("chapterIndex", 0);
+        bg.execute(() -> {
+            try {
+                JSONObject cached = ComicCache.getChapter(bookId, chapterIndex);
+                if (cached != null) {
+                    call.resolve(toJSObject(cached));
+                    return;
+                }
+                JSONObject summary = store.findBookById(bookId);
+                if (summary == null) {
+                    call.reject("Book not found");
+                    return;
+                }
+                JSONArray mergedPaths = summary.optJSONArray("mergedPaths");
+                if (mergedPaths != null && mergedPaths.length() > 0) {
+                    ComicCache.MergedPlan plan = getOrBuildMergedPlan(bookId, summary, mergedPaths);
+                    if (chapterIndex < 0 || chapterIndex >= plan.slots.size()) {
+                        call.reject("Chapter index out of bounds");
+                        return;
+                    }
+                    JSONObject ch = loadMergedSlot(bookId, chapterIndex, plan.slots.get(chapterIndex));
+                    call.resolve(toJSObject(ch));
+                    return;
+                }
+
+                File f = new File(summary.getString("sourcePath"));
+                if (!f.exists()) {
+                    call.reject("文件不存在或已被移动: " + f.getName());
+                    return;
+                }
+                JSONObject ch;
+                if (f.isDirectory()) {
+                    ComicCache.FolderPlan fp = ComicParser.buildFolderPlan(f);
+                    if (chapterIndex < 0 || chapterIndex >= fp.slots.size()) {
+                        call.reject("Chapter index out of bounds");
+                        return;
+                    }
+                    ch = ComicParser.parseFolderSlot(fp.slots.get(chapterIndex));
+                } else if (NaturalSort.isZipArchive(f.getName())) {
+                    ch = ComicParser.getZipChapter(f, chapterIndex);
+                } else {
+                    call.reject("Unsupported comic format");
+                    return;
+                }
+                ComicCache.putChapter(bookId, chapterIndex, ch);
+                call.resolve(toJSObject(ch));
+            } catch (Exception e) {
+                call.reject(e.getMessage());
             }
         });
     }
@@ -253,6 +388,7 @@ public class StripFlowPlugin extends Plugin {
     public void clearCache(PluginCall call) {
         LocalMediaServer.getInstance().clearZipCache();
         NovelCache.clear();
+        ComicCache.clear();
         call.resolve();
     }
 

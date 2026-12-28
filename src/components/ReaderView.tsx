@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import type {
   AppSettings,
   BookDetail,
@@ -31,6 +32,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   );
   const targetRestorePage = Math.max(1, initialProgress?.pageIndex ?? 1);
 
+  const [chapters, setChapters] = useState(book.chapters);
   const [mountedIndices, setMountedIndices] = useState<number[]>([startCh]);
   const [curChapter, setCurChapter] = useState<number>(startCh);
   const [curPage, setCurPage] = useState<number>(targetRestorePage);
@@ -45,11 +47,55 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [showTip, setShowTip] = useState<boolean>(true);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const pendingScrollAdjustRef = useRef<number>(0);
+  const pendingAnchorRef = useRef<{ chIdx: number; top: number } | null>(null);
   const tickingRef = useRef<boolean>(false);
   const saveTimerRef = useRef<number | null>(null);
+  const loadingChaptersRef = useRef<Set<number>>(new Set());
   const restoringRef = useRef<boolean>(targetRestorePage > 1 || (initialProgress?.scrollY ?? 0) > 0);
   const latestRef = useRef({ chIdx: startCh, pageIdx: targetRestorePage, zoom: initialProgress?.zoom ?? 1, widthMode: initialProgress?.widthMode ?? settings.defaultWidthMode });
+
+  useEffect(() => {
+    setChapters(book.chapters);
+    loadingChaptersRef.current.clear();
+  }, [book.id, book.chapters]);
+
+  const ensureChapterLoaded = useCallback(
+    (idx: number) => {
+      const fetcher = window.stripflow.getComicChapter;
+      if (!fetcher) return;
+      if (idx < 0 || idx >= chapters.length) return;
+      const existing = chapters[idx];
+      if (!existing || existing.pages !== undefined) return;
+      if (loadingChaptersRef.current.has(idx)) return;
+      loadingChaptersRef.current.add(idx);
+      fetcher(book.id, idx)
+        .then((loaded) => {
+          setChapters((prev) => {
+            if (idx < 0 || idx >= prev.length) return prev;
+            const next = [...prev];
+            next[idx] = { ...prev[idx], ...loaded };
+            return next;
+          });
+        })
+        .catch(() => {})
+        .finally(() => {
+          loadingChaptersRef.current.delete(idx);
+        });
+    },
+    [book.id, chapters]
+  );
+
+  // Prefetch current + adjacent chapters so scrolling/jumping is seamless
+  useEffect(() => {
+    const targets = new Set<number>([
+      curChapter - 1,
+      curChapter,
+      curChapter + 1,
+      curChapter + 2,
+      ...mountedIndices,
+    ]);
+    targets.forEach((i) => ensureChapterLoaded(i));
+  }, [curChapter, mountedIndices, ensureChapterLoaded]);
 
   useEffect(() => {
     latestRef.current = { chIdx: curChapter, pageIdx: curPage, zoom, widthMode };
@@ -109,27 +155,27 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const jumpToChapter = useCallback(
     (idx: number) => {
       restoringRef.current = false;
-      const clamped = Math.max(0, Math.min(book.chapters.length - 1, idx));
-      pendingScrollAdjustRef.current = 0;
+      const clamped = Math.max(0, Math.min(chapters.length - 1, idx));
+      pendingAnchorRef.current = null;
       setMountedIndices([clamped]);
       setCurChapter(clamped);
       setCurPage(1);
       window.scrollTo(0, 0);
       persistProgress(clamped, 1, zoom, widthMode);
     },
-    [book.chapters.length, persistProgress, zoom, widthMode]
+    [chapters.length, persistProgress, zoom, widthMode]
   );
 
   const seekToPage = useCallback(
     (pageNum: number) => {
       restoringRef.current = false;
-      const maxP = book.chapters[curChapter]?.pageCount ?? 1;
+      const maxP = chapters[curChapter]?.pageCount ?? 1;
       const clamped = Math.max(1, Math.min(maxP, pageNum));
       setCurPage(clamped);
       scrollToPageInActiveChapter(clamped);
       persistProgress(curChapter, clamped, zoom, widthMode);
     },
-    [book.chapters, curChapter, persistProgress, scrollToPageInActiveChapter, widthMode, zoom]
+    [chapters, curChapter, persistProgress, scrollToPageInActiveChapter, widthMode, zoom]
   );
 
   // Restore saved page/scroll reliably as images decode
@@ -192,12 +238,22 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     return () => window.removeEventListener('stripflow:reader-back', onReaderBack);
   }, [drawerOpen, saveProgressNow]);
 
-  // Compensate scrollY synchronously after unloading a top chapter
+  // Keep viewport locked to the exact surviving chapter after unloading a top chapter.
+  // Measuring the actual visual drift (newTop - oldTop) avoids double-subtracting when
+  // Chromium's built-in scroll anchoring has already adjusted scrollY.
   useLayoutEffect(() => {
-    const delta = pendingScrollAdjustRef.current;
-    if (delta > 0) {
-      pendingScrollAdjustRef.current = 0;
-      window.scrollTo(0, Math.max(0, window.scrollY - delta));
+    const anchor = pendingAnchorRef.current;
+    if (!anchor) return;
+    pendingAnchorRef.current = null;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const el = stage.querySelector(
+      `section[data-chapter-index="${anchor.chIdx}"]`
+    ) as HTMLElement | null;
+    if (!el) return;
+    const drift = el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(drift) > 1) {
+      window.scrollBy(0, drift);
     }
   }, [mountedIndices]);
 
@@ -244,12 +300,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           persistProgress(activeIdx, page, zoom, widthMode);
         }
 
-        // Append next chapter when approaching bottom
+        // Append next chapter when approaching bottom (wait until current tail chapter has loaded)
         const hi = mountedIndices[mountedIndices.length - 1];
         if (
           totalH - (y + vh) < settings.preloadDistancePx &&
           hi !== undefined &&
-          hi < book.chapters.length - 1
+          hi < chapters.length - 1 &&
+          chapters[hi]?.pages !== undefined
         ) {
           setMountedIndices((prev) =>
             prev.includes(hi + 1) ? prev : [...prev, hi + 1]
@@ -257,11 +314,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         }
 
         // Unload distant top chapter to keep memory bounded
-        if (children.length > settings.maxMountedChapters) {
+        if (
+          !pendingAnchorRef.current &&
+          children.length > settings.maxMountedChapters &&
+          activeIdx > (mountedIndices[0] ?? 0)
+        ) {
           const first = children[0];
-          if (first && first.getBoundingClientRect().bottom < -settings.preloadDistancePx) {
-            pendingScrollAdjustRef.current += first.offsetHeight;
-            setMountedIndices((prev) => (prev.length > 1 ? prev.slice(1) : prev));
+          const anchorEl = activeEl && activeEl !== first ? activeEl : children[1];
+          if (
+            first &&
+            anchorEl &&
+            first.getBoundingClientRect().bottom < -settings.preloadDistancePx
+          ) {
+            const anchorChIdx = Number(anchorEl.dataset.chapterIndex);
+            if (!Number.isNaN(anchorChIdx)) {
+              pendingAnchorRef.current = {
+                chIdx: anchorChIdx,
+                top: anchorEl.getBoundingClientRect().top,
+              };
+              setMountedIndices((prev) => (prev.length > 1 ? prev.slice(1) : prev));
+            }
           }
         }
       });
@@ -270,7 +342,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [
-    book.chapters.length,
+    chapters,
     mountedIndices,
     persistProgress,
     settings.maxMountedChapters,
@@ -346,7 +418,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
   }, [curChapter, drawerOpen, jumpToChapter, onBack]);
 
-  const activeChapter = book.chapters[curChapter];
+  const activeChapter = chapters[curChapter];
 
   const getChapterWidthStyle = (naturalWidth: number): React.CSSProperties => {
     if (widthMode === 'fit') {
@@ -387,7 +459,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     >
       <ReaderToolbar
         title={book.title}
-        chapters={book.chapters}
+        chapters={chapters}
         currentChapterIndex={curChapter}
         currentPage={curPage}
         currentTotalPages={activeChapter?.pageCount ?? 0}
@@ -418,7 +490,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       <MobileReaderBars
         title={book.title}
-        chapters={book.chapters}
+        chapters={chapters}
         currentChapterIndex={curChapter}
         currentPage={curPage}
         currentTotalPages={activeChapter?.pageCount ?? 0}
@@ -436,7 +508,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
 
       <div ref={stageRef} className="strip-stage">
         {mountedIndices.map((chIdx) => {
-          const ch = book.chapters[chIdx];
+          const ch = chapters[chIdx];
           if (!ch) return null;
           return (
             <section
@@ -448,7 +520,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 gap: `${settings.imageGapPx}px`,
               }}
             >
-              {book.chapters.length > 1 && (
+              {chapters.length > 1 && (
                 <div
                   style={{
                     backgroundColor: 'var(--sf-toolbar)',
@@ -460,25 +532,35 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   {ch.name}
                 </div>
               )}
-              {ch.pages.map((page, pIdx) => {
-                const pageNum = pIdx + 1;
-                const eager = chIdx === startCh && pageNum <= targetRestorePage + 3;
-                return (
-                  <img
-                    key={`${ch.id}-${pIdx}`}
-                    data-page-index={pageNum}
-                    src={page.url}
-                    alt={page.name}
-                    loading={eager ? 'eager' : 'lazy'}
-                    decoding="async"
-                    onLoad={() => {
-                      if (restoringRef.current && chIdx === startCh && pageNum <= targetRestorePage) {
-                        scrollToPageInActiveChapter(targetRestorePage);
-                      }
-                    }}
-                  />
-                );
-              })}
+              {ch.pages === undefined ? (
+                <div
+                  style={{ color: 'var(--sf-text-muted)' }}
+                  className="flex min-h-[45vh] items-center justify-center gap-2 text-xs leading-normal"
+                >
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-500" />
+                  <span>正在加载章节...</span>
+                </div>
+              ) : (
+                ch.pages.map((page, pIdx) => {
+                  const pageNum = pIdx + 1;
+                  const eager = chIdx === startCh && pageNum <= targetRestorePage + 3;
+                  return (
+                    <img
+                      key={`${ch.id}-${pIdx}`}
+                      data-page-index={pageNum}
+                      src={page.url}
+                      alt={page.name}
+                      loading={eager ? 'eager' : 'lazy'}
+                      decoding="async"
+                      onLoad={() => {
+                        if (restoringRef.current && chIdx === startCh && pageNum <= targetRestorePage) {
+                          scrollToPageInActiveChapter(targetRestorePage);
+                        }
+                      }}
+                    />
+                  );
+                })
+              )}
             </section>
           );
         })}

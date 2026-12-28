@@ -109,7 +109,7 @@ export const ReaderToolbar: React.FC<ReaderToolbarProps> = ({
         >
           {chapters.map((ch, idx) => (
             <option key={ch.id} value={idx}>
-              {ch.name} ({ch.pageCount}页)
+              {ch.name}{ch.pageCount > 0 ? ` (${ch.pageCount}页)` : ''}
             </option>
           ))}
         </select>
@@ -252,7 +252,7 @@ export const ReaderToolbar: React.FC<ReaderToolbarProps> = ({
                 >
                   <span className="truncate pr-2">{ch.name}</span>
                   <span className="shrink-0 font-mono text-[11px] text-zinc-500">
-                    {ch.pageCount}p
+                    {ch.pageCount > 0 ? `${ch.pageCount}p` : ''}
                   </span>
                 </button>
               ))}

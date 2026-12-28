@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { BookText, FileArchive, FolderOpen, FolderPlus, X } from 'lucide-react';
-import type { BookKind } from '../shared/types';
+import type { AppSettings, BookKind } from '../shared/types';
 import { AutoScanPanel } from './AutoScanPanel';
 import { isAndroidNative } from '../platform/androidBridge';
 
 interface ImportModalProps {
   mode: BookKind;
+  settings: AppSettings;
+  onUpdateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   onImportScanned: (paths: string[]) => Promise<void>;
   onPickFolder: () => Promise<void>;
   onPickArchive: () => Promise<void>;
@@ -16,6 +18,8 @@ interface ImportModalProps {
 
 export const ImportModal: React.FC<ImportModalProps> = ({
   mode,
+  settings,
+  onUpdateSettings,
   onImportScanned,
   onPickFolder,
   onPickArchive,
@@ -48,7 +52,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           borderColor: 'var(--sf-border)',
           color: 'var(--sf-text)',
         }}
-        className="flex h-[76vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
+        className="flex h-[84vh] sm:h-[76vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -102,6 +106,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         {tab === 'scan' ? (
           <AutoScanPanel
             mode={mode}
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
             onBusyChange={setBusy}
             onImportSelected={async (paths) => {
               await onImportScanned(paths);

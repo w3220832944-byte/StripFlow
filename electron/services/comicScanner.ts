@@ -179,7 +179,7 @@ export async function scanBookDetail(
 
   if (chapters.length === 0) return null;
 
-  const coverUrl = chapters[0]?.pages[0]?.url ?? null;
+  const coverUrl = chapters[0]?.pages?.[0]?.url ?? null;
   const detail: BookDetail = {
     id: makeBookId(resolved),
     kind: 'comic',

@@ -254,6 +254,8 @@ export default function App() {
       {importOpen && (
         <ImportModal
           mode={shelfMode}
+          settings={snapshot.settings}
+          onUpdateSettings={handleUpdateSettings}
           onImportScanned={async (paths) => {
             const res = await window.stripflow.importPaths(paths);
             setSnapshot(res.snapshot);

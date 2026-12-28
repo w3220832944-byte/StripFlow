@@ -80,6 +80,9 @@ public final class StoreManager {
             s.put("novelPaperTheme", "parchment");
             s.put("novelBrightness", 1.0);
             s.put("novelEyeCare", false);
+            s.put("scanHideInShelf", false);
+            s.put("scanHideBlacklisted", true);
+            s.put("scanBlacklist", new JSONArray());
         } catch (Exception ignored) {}
         return s;
     }
@@ -151,13 +154,32 @@ public final class StoreManager {
         } catch (Exception ignored) {}
     }
 
+    private static String normalizePath(String p) {
+        if (p == null) return "";
+        String t = p.trim();
+        while (t.length() > 1 && t.endsWith("/")) {
+            t = t.substring(0, t.length() - 1);
+        }
+        return t;
+    }
+
     public synchronized Set<String> getBookPaths() {
         Set<String> set = new HashSet<>();
         JSONArray books = data.optJSONArray("books");
         if (books != null) {
             for (int i = 0; i < books.length(); i++) {
                 JSONObject b = books.optJSONObject(i);
-                if (b != null) set.add(b.optString("sourcePath", ""));
+                if (b != null) {
+                    String sp = normalizePath(b.optString("sourcePath", ""));
+                    if (!sp.isEmpty()) set.add(sp);
+                    JSONArray mp = b.optJSONArray("mergedPaths");
+                    if (mp != null) {
+                        for (int j = 0; j < mp.length(); j++) {
+                            String p = normalizePath(mp.optString(j, ""));
+                            if (!p.isEmpty()) set.add(p);
+                        }
+                    }
+                }
             }
         }
         return set;

@@ -30,6 +30,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   novelPaperTheme: 'parchment',
   novelBrightness: 1,
   novelEyeCare: false,
+  scanHideInShelf: false,
+  scanHideBlacklisted: true,
+  scanBlacklist: [],
 };
 
 const EMPTY_DATA: AppDataSnapshot = {

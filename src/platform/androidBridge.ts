@@ -21,6 +21,7 @@ interface NativeStripFlowPlugin {
   mergeBooks(opts: { bookIds: string[]; title: string }): Promise<AppDataSnapshot>;
   previewBookPages(opts: { bookId: string; limit?: number }): Promise<{ urls: string[] }>;
   openBook(opts: { bookId: string }): Promise<OpenBookResult>;
+  getComicChapter(opts: { bookId: string; chapterIndex: number }): Promise<import('../shared/types').ComicChapter>;
   getNovelChapter(opts: { bookId: string; chapterIndex: number }): Promise<import('../shared/types').NovelChapter>;
   saveProgress(opts: { progress: ReadingProgress }): Promise<void>;
   updateSettings(opts: { partial: Partial<AppSettings> }): Promise<AppSettings>;
@@ -69,6 +70,7 @@ export function initPlatformBridge(): void {
       return res.urls ?? [];
     },
     openBook: (bookId) => NativeStripFlow.openBook({ bookId }),
+    getComicChapter: (bookId, chapterIndex) => NativeStripFlow.getComicChapter({ bookId, chapterIndex }),
     getNovelChapter: (bookId, chapterIndex) => NativeStripFlow.getNovelChapter({ bookId, chapterIndex }),
     saveProgress: (progress) => NativeStripFlow.saveProgress({ progress }),
     updateSettings: (partial) => NativeStripFlow.updateSettings({ partial }),

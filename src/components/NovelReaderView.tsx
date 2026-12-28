@@ -74,7 +74,7 @@ export const NovelReaderView: React.FC<NovelReaderViewProps> = ({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const pendingScrollAdjustRef = useRef<number>(0);
+  const pendingAnchorRef = useRef<{ chIdx: number; top: number } | null>(null);
   const tickingRef = useRef<boolean>(false);
   const latestChRef = useRef<number>(startCh);
   const loadingChaptersRef = useRef<Set<number>>(new Set());
@@ -161,7 +161,7 @@ export const NovelReaderView: React.FC<NovelReaderViewProps> = ({
   const goChapter = useCallback(
     (idx: number, toEnd = false) => {
       const clamped = Math.max(0, Math.min(book.chapters.length - 1, idx));
-      pendingScrollAdjustRef.current = 0;
+      pendingAnchorRef.current = null;
       setStartAtEnd(toEnd);
       setMountedIndices([clamped]);
       setChapterIndex(clamped);
@@ -216,12 +216,20 @@ export const NovelReaderView: React.FC<NovelReaderViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book.id]);
 
-  // Compensate scrollY after unloading a distant top chapter
+  // Keep viewport locked to the exact surviving chapter after unloading a distant top chapter
   useLayoutEffect(() => {
-    const delta = pendingScrollAdjustRef.current;
-    if (delta > 0) {
-      pendingScrollAdjustRef.current = 0;
-      window.scrollTo(0, Math.max(0, window.scrollY - delta));
+    const anchor = pendingAnchorRef.current;
+    if (!anchor) return;
+    pendingAnchorRef.current = null;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const el = stage.querySelector(
+      `[data-chapter-index="${anchor.chIdx}"]`
+    ) as HTMLElement | null;
+    if (!el) return;
+    const drift = el.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(drift) > 1) {
+      window.scrollBy(0, drift);
     }
   }, [mountedIndices]);
 
@@ -260,9 +268,11 @@ export const NovelReaderView: React.FC<NovelReaderViewProps> = ({
 
         const children = Array.from(stage.children) as HTMLElement[];
         let activeIdx = mountedIndices[0] ?? 0;
+        let activeEl: HTMLElement | null = null;
         for (const el of children) {
           if (el.getBoundingClientRect().top <= vh * 0.4) {
             activeIdx = Number(el.dataset.chapterIndex ?? activeIdx);
+            activeEl = el;
           } else {
             break;
           }
@@ -277,11 +287,22 @@ export const NovelReaderView: React.FC<NovelReaderViewProps> = ({
         }
 
         // Keep at most 5 mounted chapters to bound DOM size
-        if (children.length > 5) {
+        if (
+          !pendingAnchorRef.current &&
+          children.length > 5 &&
+          activeIdx > (mountedIndices[0] ?? 0)
+        ) {
           const first = children[0];
-          if (first && first.getBoundingClientRect().bottom < -1200) {
-            pendingScrollAdjustRef.current += first.offsetHeight;
-            setMountedIndices((prev) => (prev.length > 1 ? prev.slice(1) : prev));
+          const anchorEl = activeEl && activeEl !== first ? activeEl : children[1];
+          if (first && anchorEl && first.getBoundingClientRect().bottom < -1200) {
+            const anchorChIdx = Number(anchorEl.dataset.chapterIndex);
+            if (!Number.isNaN(anchorChIdx)) {
+              pendingAnchorRef.current = {
+                chIdx: anchorChIdx,
+                top: anchorEl.getBoundingClientRect().top,
+              };
+              setMountedIndices((prev) => (prev.length > 1 ? prev.slice(1) : prev));
+            }
           }
         }
       });
